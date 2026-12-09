@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QC 정량 분석 워크시트</title>
+<meta name="claude:search" content="품질관리(QC) 실험실용 정량 분석 워크시트입니다. 표준액 데이터로 검량선을 그리고 R²·잔차를 판정하고, 시료 흡광도로 함량(%)을 계산해 규격 적합·부적합(OOS)을 표시하며, 배치 결과를 관리도로 그려 경향을 경고합니다. 모든 수정은 감사 추적(audit trail)으로 기록되고 CSV 보고서로 복사할 수 있습니다. LIMS나 분석 시트 같은 도구입니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical, exact, calm — a QC analyst's worksheet
+   IDEA: a LIMS result sheet: every number has a source, a limit and a verdict
+   PICTURE: the live calibration curve with residuals, drawn large
+   COLOUR and TYPE: deep green #00463c band, lime-white, coral for OOS; Inter Tight + Inter
+   LAYOUT: verdict band, then calibration, samples, control chart, audit trail */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1714);--ink:light-dark(#12201c,#e6efe9);--mut:light-dark(#5a6b65,#9db0a8);--line:light-dark(#d9e2de,#26342f);--card:light-dark(#f5f8f6,#16211d);--g:#00463c;--lime:#e6f5c8;--ok:light-dark(#0a7a4a,#7fd8a8);--bad:#ff6f59;--warn:light-dark(#b7791f,#f2c04f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;text-wrap:balance;margin:0}
+h2{font-size:28px;margin-bottom:6px}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lead{color:var(--mut);margin:0 0 18px;max-width:68ch}
+.fig{position:relative;min-height:340px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+pre,.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{font-weight:600;color:var(--mut);font-size:13px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%}
+input:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid var(--ok);outline-offset:1px}
+td input{min-height:40px}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.pri{background:var(--g);color:#fff;border-color:var(--g)}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:13px;font-weight:600;white-space:nowrap}
+.pass{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.fail{background:color-mix(in srgb,var(--bad) 20%,transparent);color:var(--bad)}
+.warn{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.note{font-size:13px;color:var(--mut)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.top{background:var(--g);color:#fff}
+.top h1{font-size:clamp(32px,4.6vw,52px)}
+.top p{color:var(--lime);margin:10px 0 22px;max-width:62ch}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0;border-top:1px solid rgba(255,255,255,.25)}
+.kpi{padding:14px 16px 4px 0}
+.kpi b{display:block;font:700 clamp(26px,3.4vw,38px)/1.1 "Inter Tight",sans-serif;white-space:nowrap}
+.kpi span{font-size:13px;color:var(--lime)}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:20px}
+.meta label{font-size:13px;color:var(--lime)}
+.meta input{background:rgba(255,255,255,.08);color:#fff;border-color:rgba(255,255,255,.3)}
+</style>
+<header class="band top"><div class="wrap">
+  <h1 id="verdict">QC 정량 분석 워크시트</h1>
+  <p>표준액으로 검량선을 만들고, 시료 함량을 계산해 규격 적합 여부와 배치 경향을 판정해요. 숫자를 고치면 모든 결과와 감사 추적이 바로 갱신돼요.</p>
+  <div class="kpis" id="kpis"></div>
+  <div class="meta">
+    <div><label for="analyst">분석자</label><input id="analyst" value="김한울"></div>
+    <div><label for="method">시험 항목</label><input id="method" value="아세트아미노펜 정량 (UV-Vis, 243 nm)"></div>
+    <div><label for="target">목표 농도 (µg/mL = 100%)</label><input id="target" type="number" step="0.1" value="20"></div>
+    <div><label for="spec">규격 (%)</label><input id="spec" value="95.0-105.0"></div>
+  </div>
+</div></header>
+
+<style>
+.cal{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:28px;align-items:start}
+@media(max-width:860px){.cal{grid-template-columns:minmax(0,1fr)}}
+.stats{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0}
+.stats div{font-size:14px}.stats b{font-variant-numeric:tabular-nums}
+</style>
+<section class="band"><div class="wrap">
+  <h2>1. 검량선 (Calibration curve)</h2>
+  <p class="lead">표준액 농도와 흡광도로 최소제곱 직선을 구해요. ICH Q2 기준으로 판정해요: R² ≥ <input id="r2min" type="number" step="0.0001" value="0.999" style="width:7em;display:inline-block">, 각 점의 회수율 98~102%.</p>
+  <div class="cal">
+    <div>
+      <div class="scroll"><table class="stack" id="stdT"><thead><tr><th>표준액</th><th class="n">농도 (µg/mL)</th><th class="n">흡광도</th><th class="n">역산 회수율</th></tr></thead><tbody></tbody></table></div>
+      <div class="stats" id="calStats"></div>
+      <p class="note">LOD = 3.3σ/S, LOQ = 10σ/S (σ: 회귀 잔차 표준편차, S: 기울기). 예시 데이터예요. 실제 값으로 바꿔 쓰세요.</p>
+    </div>
+    <div class="fig" id="calFig"><svg id="calSvg" role="img" aria-label="검량선 그래프"></svg></div>
+  </div>
+</div></section>
+
+<section class="band" style="background:var(--card)"><div class="wrap">
+  <h2>2. 시료 결과 (Assay)</h2>
+  <p class="lead">함량 = (흡광도 − 절편) ÷ 기울기 × 희석배수 ÷ 목표 농도. 검량 범위 밖이면 외삽 경고를 띄워요.</p>
+  <div class="scroll"><table class="stack" id="smpT"><thead><tr><th>시료 (배치)</th><th class="n">흡광도</th><th class="n">희석배수</th><th class="n">농도 (µg/mL)</th><th class="n">함량 (%)</th><th>판정</th></tr></thead><tbody></tbody></table></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+    <button id="addS">시료 추가</button>
+    <button id="delS">마지막 시료 삭제</button>
+  </div>
+  <div id="oos"></div>
+</div></section>
+
+<style>.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:14px}.rule{border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:14px}</style>
+<section class="band"><div class="wrap">
+  <h2>3. 관리도 (I-chart)</h2>
+  <p class="lead">과거 20배치(예시)와 오늘 시료를 이어서 그려요. 평균·표준편차는 과거 배치로 정하고, 경고 ±2σ, 조치 ±3σ 선을 그어요.</p>
+  <div class="fig" id="ccFig"><svg id="ccSvg" role="img" aria-label="관리도"></svg></div>
+  <div class="rules" id="rules"></div>
+</div></section>
+
+<section class="band" style="background:var(--card)"><div class="wrap">
+  <h2>4. 감사 추적 · 보고서</h2>
+  <p class="lead">데이터 무결성(ALCOA+): 누가, 언제, 무엇을, 어떤 값에서 어떤 값으로 바꿨는지 자동 기록해요.</p>
+  <div class="scroll"><table class="stack" id="audT"><thead><tr><th>시각</th><th>분석자</th><th>항목</th><th class="n">이전</th><th class="n">변경</th></tr></thead><tbody></tbody></table></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+    <button class="pri" id="copy">CSV 보고서 복사</button>
+    <span class="note" id="copyMsg" style="align-self:center"></span>
+  </div>
+  <details style="margin-top:18px"><summary>내 데이터 붙여넣기 (CSV)</summary>
+    <p class="note">한 줄에 하나씩: <code>STD,농도,흡광도</code> 또는 <code>SMP,시료명,흡광도,희석배수</code></p>
+    <textarea id="paste" rows="6" placeholder="STD,5,0.209&#10;SMP,B-2401,0.828,1"></textarea>
+    <button id="load" style="margin-top:8px">불러오기</button>
+  </details>
+</div></section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let std=[[5,0.209],[10,0.415],[15,0.622],[20,0.829],[25,1.034]];
+let smp=[['B-2401',0.828,1],['B-2402',0.835,1],['B-2403',0.812,1],['B-2404',0.849,1],['B-2405',0.871,1],['B-2406',0.824,1]];
+const hist=[100.4,98.9,101.6,99.2,100.8,98.6,101.9,100.3,99.0,101.2,99.7,100.1,102.0,98.8,100.6,99.5,101.1,100.0,98.7,101.4];
+const audit=[];
+const now=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`};
+const log=(item,a,b)=>{audit.unshift([now(),$('analyst').value||'-',item,a,b]);renderAudit()};
+const fit=pts=>{const n=pts.length,mx=pts.reduce((s,p)=>s+p[0],0)/n,my=pts.reduce((s,p)=>s+p[1],0)/n;let sxy=0,sxx=0,syy=0;for(const[x,y]of pts){sxy+=(x-mx)*(y-my);sxx+=(x-mx)**2;syy+=(y-my)**2}const m=sxy/sxx,b=my-m*mx;const sy=Math.sqrt(pts.reduce((a,[x,y])=>a+(y-(m*x+b))**2,0)/Math.max(n-2,1));return{m,b,r2:(sxy*sxy)/(sxx*syy),lod:3.3*sy/m,loq:10*sy/m}};
+const spec=()=>{const a=($('spec').value.match(/[\d.]+/g)||[95,105]).map(Number);return[a[0]??95,a[1]??105]};
+let F={m:1,b:0,r2:0};
+
+function renderStd(){
+  F=fit(std);
+  $('stdT').tBodies[0].innerHTML=std.map((p,i)=>{const back=(p[1]-F.b)/F.m/p[0]*100,ok=back>=98&&back<=102;return`<tr><td>STD ${i+1}</td><td class="n"><input data-s="${i}" data-k="0" type="number" step="any" value="${p[0]}"></td><td class="n"><input data-s="${i}" data-k="1" type="number" step="any" value="${p[1]}"></td><td class="n"><span class="tag ${ok?'pass':'fail'}">${back.toFixed(1)}%</span></td></tr>`}).join('');
+  const r2ok=F.r2>=Number($('r2min').value);
+  $('calStats').innerHTML=`<div>기울기 <b>${F.m.toFixed(5)}</b></div><div>절편 <b>${F.b.toFixed(5)}</b></div><div>LOD <b>${F.lod.toFixed(3)}</b> µg/mL</div><div>LOQ <b>${F.loq.toFixed(3)}</b> µg/mL</div><div>R² <b>${F.r2.toFixed(5)}</b> <span class="tag ${r2ok?'pass':'fail'}">${r2ok?'적합':'부적합'}</span></div>`;
+  drawCal();
+}
+function res(s){const c=(s[1]-F.b)/F.m*s[2],pc=c/Number($('target').value)*100,[lo,hi]=spec();const ys=std.map(p=>p[1]),out=s[1]<Math.min(...ys)||s[1]>Math.max(...ys);return{c,pc,ok:pc>=lo&&pc<=hi,out}}
+function renderSmp(){
+  $('smpT').tBodies[0].innerHTML=smp.map((s,i)=>{const r=res(s);return`<tr><td><input data-p="${i}" data-k="0" value="${esc(s[0])}"></td><td class="n"><input data-p="${i}" data-k="1" type="number" step="any" value="${s[1]}"></td><td class="n"><input data-p="${i}" data-k="2" type="number" step="any" value="${s[2]}"></td><td class="n">${r.c.toFixed(3)}</td><td class="n"><b>${r.pc.toFixed(1)}</b></td><td><span class="tag ${r.ok?'pass':'fail'}">${r.ok?'적합':'부적합 (OOS)'}</span>${r.out?' <span class="tag warn">외삽</span>':''}</td></tr>`}).join('');
+}
+function renderOOS(){const b=smp.filter(x=>!res(x).ok).map(x=>x[0]);$('oos').innerHTML=b.length?`<div class="rule" style="margin-top:18px;border-color:#ff6f59"><b>OOS 조사 (Phase I, 실험실 조사)</b> — ${esc(b.join(', '))}<ol style="margin:8px 0 0;padding-left:20px;font-size:14px"><li>결과 확정 전 분석자·책임자에게 즉시 보고</li><li>계산·희석·표준액 기록 재확인 (명백한 실수가 있는지)</li><li>기기 상태·시스템 적합성·검량선 재확인</li><li>원래 시료 용액 재측정 여부를 책임자가 결정 (임의 재시험 금지)</li><li>원인이 실험실에 없으면 Phase II (제조 공정 조사)로 넘기고 CAPA 수립</li></ol><p class="note" style="margin:6px 0 0">FDA OOS 가이던스 흐름을 단순화한 체크리스트예요.</p></div>`:''}
+function renderKpi(){
+  const rs=smp.map(res),bad=rs.filter(r=>!r.ok).length,r2ok=F.r2>=Number($('r2min').value),rl=rules();
+  $('verdict').textContent=!r2ok?'검량선 부적합: 시료 결과를 쓸 수 없어요':bad?`시료 ${smp.length}개 중 ${bad}개 규격 이탈 (OOS) — 조사 필요`:rl.some(x=>x.hit)?'모든 시료 적합, 관리도 경향 경고 있음':`시료 ${smp.length}개 모두 적합`;
+  const mean=rs.reduce((s,r)=>s+r.pc,0)/(rs.length||1);
+  $('kpis').innerHTML=[[F.r2.toFixed(5),'검량선 R²'],[`${smp.length-bad} / ${smp.length}`,'적합 시료'],[`${mean.toFixed(1)}%`,'오늘 평균 함량'],[`${rl.filter(x=>x.hit).length}건`,'관리도 경고']].map(k=>`<div class="kpi"><b>${k[0]}</b><span>${k[1]}</span></div>`).join('');
+}
+function stats(){const n=hist.length,mu=hist.reduce((a,b)=>a+b,0)/n,sd=Math.sqrt(hist.reduce((a,b)=>a+(b-mu)**2,0)/(n-1));return{mu,sd}}
+function rules(){
+  const{mu,sd}=stats(),cur=smp.map(s=>res(s).pc),all=hist.concat(cur),z=all.map(v=>(v-mu)/sd),L=hist.length;
+  const r1=cur.map((v,i)=>Math.abs(z[L+i])>3?smp[i][0]:null).filter(Boolean);
+  let r2=[];for(let i=Math.max(L,2);i<all.length;i++){const w=z.slice(i-2,i+1);if(w.filter(v=>v>2).length>=2||w.filter(v=>v<-2).length>=2)r2.push(smp[i-L][0])}
+  let r3=null,run=0,sg=0;all.forEach((v,i)=>{const s=Math.sign(z[i]);if(s&&s===sg)run++;else{run=1;sg=s}if(run>=7&&i>=L)r3=smp[i-L][0]});
+  return[{t:'1점이 ±3σ 밖 (조치)',hit:r1.length>0,who:r1.join(', ')},{t:'연속 3점 중 2점이 같은 쪽 2σ 밖',hit:r2.length>0,who:[...new Set(r2)].join(', ')},{t:'7점 연속 평균 한쪽 (경향)',hit:!!r3,who:r3||''}];
+}
+function renderRules(){$('rules').innerHTML=rules().map(r=>`<div class="rule"><span class="tag ${r.hit?'warn':'pass'}">${r.hit?'경고':'해당 없음'}</span> ${esc(r.t)}${r.hit?`<div class="note">${esc(r.who)}</div>`:''}</div>`).join('')}
+function renderAudit(){$('audT').tBodies[0].innerHTML=audit.length?audit.map(a=>`<tr><td class="n">${esc(a[0])}</td><td>${esc(a[1])}</td><td>${esc(a[2])}</td><td class="n">${esc(a[3])}</td><td class="n">${esc(a[4])}</td></tr>`).join(''):`<tr><td colspan="5" class="note">아직 수정 기록이 없어요. 표의 숫자를 바꾸면 여기에 남아요.</td></tr>`}
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function axes(W,H,P,x0,x1,y0,y1){const X=v=>P.l+(v-x0)/(x1-x0)*(W-P.l-P.r),Y=v=>H-P.b-(v-y0)/(y1-y0)*(H-P.t-P.b);return{X,Y}}
+const drawCal=()=>{const s=$('calSvg'),W=s.clientWidth,H=s.clientHeight;if(!W)return;const sm=W<520,P={l:sm?40:56,r:16,t:16,b:40};
+  const xs=std.map(p=>p[0]),ys=std.map(p=>p[1]),x1=Math.max(...xs,1)*1.1,y1=Math.max(...ys,...smp.map(x=>x[1]),0.1)*1.1,{X,Y}=axes(W,H,P,0,x1,0,y1);
+  let g='';for(let i=0;i<=4;i++){const v=y1*i/4;g+=`<line x1="${P.l}" x2="${W-P.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${css('--line')}"/><text x="${P.l-6}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="${css('--mut')}">${v.toFixed(2)}</text>`}
+  for(let i=0;i<=4;i++){const v=x1*i/4;g+=`<text x="${X(v)}" y="${H-P.b+18}" text-anchor="middle" font-size="12" fill="${css('--mut')}">${v.toFixed(0)}</text>`}
+  g+=`<text x="${(P.l+W-P.r)/2}" y="${H-6}" text-anchor="middle" font-size="12" fill="${css('--mut')}">농도 (µg/mL)</text>`;
+  g+=`<line x1="${X(0)}" y1="${Y(F.b)}" x2="${X(x1)}" y2="${Y(F.m*x1+F.b)}" stroke="#00463c" stroke-width="2.5" style="stroke:light-dark(#00463c,#7fd8a8)"/>`;
+  smp.forEach(q=>{const c=(q[1]-F.b)/F.m;g+=`<circle cx="${X(c)}" cy="${Y(q[1])}" r="4" fill="none" stroke="${res(q).ok?css('--mut'):'#ff6f59'}" stroke-width="2"/>`});
+  std.forEach(p=>{g+=`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="6" fill="#ff6f59" stroke="${css('--bg')}" stroke-width="2"/>`});
+  g+=`<text x="${P.l+10}" y="${P.t+16}" font-size="14" font-weight="600" fill="${css('--ink')}">y = ${F.m.toFixed(4)}x ${F.b<0?'−':'+'} ${Math.abs(F.b).toFixed(4)}</text><text x="${P.l+10}" y="${P.t+34}" font-size="12" fill="${css('--mut')}">● 표준액 ○ 시료</text>`;
+  s.innerHTML=g};
+const drawCC=()=>{const s=$('ccSvg'),W=s.clientWidth,H=s.clientHeight;if(!W)return;const sm=W<520,P={l:sm?40:52,r:sm?12:60,t:16,b:30},{mu,sd}=stats(),cur=smp.map(x=>res(x).pc),all=hist.concat(cur);
+  const y0=Math.min(mu-3.6*sd,...all),y1=Math.max(mu+3.6*sd,...all),{X,Y}=axes(W,H,P,0,all.length-1,y0,y1);
+  let g=`<rect x="${X(hist.length-0.5)}" y="${P.t}" width="${X(all.length-1)-X(hist.length-0.5)+6}" height="${H-P.t-P.b}" fill="${css('--card')}"/>`;
+  [[3,'#ff6f59','UCL'],[2,css('--warn'),'+2σ'],[0,css('--mut'),'평균'],[-2,css('--warn'),'−2σ'],[-3,'#ff6f59','LCL']].forEach(([k,c,l])=>{const y=Y(mu+k*sd);g+=`<line x1="${P.l}" x2="${W-P.r}" y1="${y}" y2="${y}" stroke="${c}" stroke-dasharray="${k?'5 4':''}"/>`;if(!sm)g+=`<text x="${W-P.r+6}" y="${y+4}" font-size="12" fill="${c}">${l}</text>`;g+=`<text x="${P.l-6}" y="${y+4}" text-anchor="end" font-size="11" fill="${css('--mut')}">${(mu+k*sd).toFixed(1)}</text>`});
+  g+=`<polyline fill="none" stroke="${css('--ink')}" stroke-width="1.5" points="${all.map((v,i)=>`${X(i)},${Y(v)}`).join(' ')}"/>`;
+  all.forEach((v,i)=>{const z=Math.abs((v-mu)/sd);g+=`<circle cx="${X(i)}" cy="${Y(v)}" r="${i>=hist.length?5:3.5}" fill="${z>3?'#ff6f59':z>2?css('--warn'):i>=hist.length?css('--ok'):css('--mut')}"/>`});
+  g+=`<text x="${X(hist.length)}" y="${P.t+14}" font-size="12" fill="${css('--mut')}">오늘 시료 →</text><text x="${P.l}" y="${H-8}" font-size="12" fill="${css('--mut')}">과거 ${hist.length}배치 (예시)</text>`;
+  s.innerHTML=g};
+function all(){renderStd();renderSmp();renderOOS();renderRules();renderKpi();drawCC()}
+const roC=new ResizeObserver(drawCal);roC.observe($('calSvg'));const roK=new ResizeObserver(drawCC);roK.observe($('ccSvg'));
+document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
+  if(d.s!==undefined){const o=std[d.s][d.k];std[d.s][d.k]=Number(t.value);log(`STD ${+d.s+1} ${d.k==0?'농도':'흡광도'}`,o,t.value);all()}
+  else if(d.p!==undefined){const o=smp[d.p][d.k];smp[d.p][d.k]=d.k==0?t.value:Number(t.value);log(`${smp[d.p][0]} ${['시료명','흡광도','희석배수'][d.k]}`,o,t.value);all()}
+  else if(['target','spec','r2min','method'].includes(t.id)){log(t.closest('div,p')?.querySelector('label')?.textContent||t.id,t.defaultValue,t.value);t.defaultValue=t.value;all()}});
+$('addS').onclick=()=>{const n=`B-24${String(smp.length+1).padStart(2,'0')}`;smp.push([n,0.83,1]);log('시료 추가','-',n);all()};
+$('delS').onclick=()=>{if(!smp.length)return;const r=smp.pop();log('시료 삭제',r[0],'-');all()};
+$('copy').onclick=async()=>{const rs=smp.map(res);const csv=[['시험',$('method').value],['분석자',$('analyst').value],['작성',now()],['기울기',F.m.toFixed(5)],['절편',F.b.toFixed(5)],['R2',F.r2.toFixed(5)],[],['시료','흡광도','희석배수','농도(ug/mL)','함량(%)','판정'],...smp.map((s,i)=>[s[0],s[1],s[2],rs[i].c.toFixed(3),rs[i].pc.toFixed(1),rs[i].ok?'적합':'부적합(OOS)']),[],['감사추적: 시각','분석자','항목','이전','변경'],...audit].map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+  try{await navigator.clipboard.writeText(csv);$('copyMsg').textContent='복사했어요. 엑셀에 붙여넣기 하세요.'}catch{$('copyMsg').textContent='복사가 막혔어요. 아래 붙여넣기 칸 대신 화면을 캡처해 주세요.'}};
+$('load').onclick=()=>{const S=[],P=[];$('paste').value.split(/\r?\n/).forEach(l=>{const c=l.split(',').map(x=>x.trim());if(/^std$/i.test(c[0])&&c.length>=3)S.push([+c[1],+c[2]]);if(/^smp$/i.test(c[0])&&c.length>=3)P.push([c[1],+c[2],+(c[3]||1)])});if(S.length>=2)std=S;if(P.length)smp=P;log('CSV 불러오기',`-`,`STD ${S.length} · 시료 ${P.length}`);all()};
+renderAudit();all();
+}
+</script>
+</body>
+</html>
